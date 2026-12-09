@@ -3,6 +3,8 @@
 #include "logo.h"
 #include "ring.h"
 #include "boot_info.h"
+#include "module_table.h"
+#include "modules.h"
 
 static UINT32 *FrameBuffer;
 static UINT32 PixelsPerScanLine;
@@ -171,7 +173,7 @@ efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
     UINT32 ScreenWidth = Gop->Mode->Info->HorizontalResolution;
     UINT32 ScreenHeight = Gop->Mode->Info->VerticalResolution;
 
-    UINT32 BackgroundColor = 0x00201040;
+    UINT32 BackgroundColor = 0x00000000;
     for (UINT32 y = 0; y < ScreenHeight; y++) {
         for (UINT32 x = 0; x < ScreenWidth; x++) {
             FrameBuffer[y * PixelsPerScanLine + x] = BackgroundColor;
@@ -200,6 +202,7 @@ efi_main(EFI_HANDLE ImageHandle, EFI_SYSTEM_TABLE *SystemTable)
     Print(L"Boot stages complete. Kernel size: %d bytes\r\n", KernelSize);
 
     static BOOT_INFO Info;
+    Info.ModuleTable = LoadModules(RootDir);
     Info.FrameBufferBase = Gop->Mode->FrameBufferBase;
     Info.FrameBufferSize = Gop->Mode->FrameBufferSize;
     Info.Width = ScreenWidth;

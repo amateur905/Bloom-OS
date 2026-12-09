@@ -1,6 +1,6 @@
 ARCH        = x86_64
 EFIINC      = /usr/include/efi
-EFIINCS     = -I$(EFIINC) -I$(EFIINC)/$(ARCH) -I$(EFIINC)/protocol
+EFIINCS     = -I../common -I$(EFIINC) -I$(EFIINC)/$(ARCH) -I$(EFIINC)/protocol
 LIB         = /usr/lib
 EFILIB      = /usr/lib
 EFI_CRT_OBJS = $(EFILIB)/crt0-efi-$(ARCH).o
@@ -10,15 +10,18 @@ CFLAGS      = $(EFIINCS) -fno-stack-protector -fpic -fshort-wchar -mno-red-zone 
 LDFLAGS     = -nostdlib -znocombreloc -T $(EFI_LDS) -shared -Bsymbolic -L $(EFILIB) $(EFI_CRT_OBJS)
 
 TARGET      = main.efi
-OBJS        = main.o
+OBJS        = main.o modules.o
 
 all: $(TARGET)
 
-main.o: main.c
+main.o: main.c modules.h ../common/boot_info.h ../common/module_table.h
 	gcc $(CFLAGS) -c main.c -o main.o
 
-main.so: main.o
-	ld $(LDFLAGS) main.o -o main.so -lefi -lgnuefi
+modules.o: modules.c modules.h ../common/module_table.h
+	gcc $(CFLAGS) -c modules.c -o modules.o
+
+main.so: $(OBJS)
+	ld $(LDFLAGS) $(OBJS) -o main.so -lefi -lgnuefi
 
 $(TARGET): main.so
 	objcopy -j .text -j .sdata -j .data -j .dynamic -j .dynsym -j .rel -j .rela -j .reloc \
