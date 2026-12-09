@@ -1,0 +1,10 @@
+*.o
+*.so
+*.elf
+bootloader/main.efi
+kernel/kernel.bin
+flash/
+*.zip
+__pycache__/
+kernel/build/
+modules/out/

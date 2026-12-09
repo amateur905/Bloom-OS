@@ -10,24 +10,24 @@ The goal is a real, working operating system built from the ground up:
 
 - A custom UEFI bootloader (no Limine, no GRUB), written with gnu-efi
 - A custom 64-bit kernel in C and x86_64 assembly
-- Memory management, interrupts, drivers, file systems, and eventually a graphical interface
-- Long-term goals: a full GUI and networking (wired and Wi-Fi)
+- Memory management, interrupts, drivers, file systems and a graphical interface
+- Long-term goals: networking (wired and Wi-Fi)
 
 ## Status
 
-Bloom-OS boots on real hardware (a Lenovo ThinkPad T580) and in QEMU, and runs a console shell. The working parts today:
+Bloom-OS boots on real hardware (a Lenovo ThinkPad T580) and in QEMU, and runs a console shell and a windowed desktop. The working parts today:
 
-- UEFI bootloader that loads `KERNEL.BIN`, passes the framebuffer, memory map and ACPI pointer, and shows a boot logo
-- Framebuffer text console (8x16 bitmap font), PS/2 keyboard and mouse, PIT timer with interrupts
-- Physical memory manager and ACPI power control (`reboot` and `shutdown` work on real hardware)
-- Storage: AHCI (SATA), NVMe, and USB mass storage (xHCI)
-- A block device layer with any sector size (512, 1024, 2048, 4096) and many devices at once
-- Partition tables: GPT and MBR (including extended partitions)
-- File system: FAT32, read-only, with long file names and nested folders
-- Intel HD Audio driver and a streaming WAV player
-- A full-screen file explorer with a text and hex viewer
+- UEFI bootloader with boot logo; boot modules loaded from `BLOOM/MODULES.CFG`
+- Preemptive multitasking on one CPU with a CFS-like scheduler and real-time priorities
+- Physical memory manager, kernel heap with corruption checks, write-combining framebuffer
+- Framebuffer text console, PS/2 keyboard and mouse, ACPI shutdown and reboot
+- Storage: AHCI (SATA), NVMe and USB mass storage (xHCI), with USB hot plug
+- GPT and MBR partitions; FAT32, exFAT and NTFS file systems (FAT32 and exFAT on USB drives can be written; NTFS is read-only)
+- Intel HD Audio and a streaming WAV player
+- Full-screen file explorer, text and hex viewer, text editor
+- Windowed desktop with a translucent top bar; loadable drivers (`.BDR`) and programs (`.BAP`) that can open their own windows
 
-Not done yet: writing to disks, file systems other than FAT32, USB hubs, networking, and a graphical desktop.
+Not done yet: writing to NTFS and internal disks, USB hubs, networking, user mode and multiple CPU cores, window resizing.
 
 ## Target hardware
 
@@ -35,121 +35,61 @@ Not done yet: writing to disks, file systems other than FAT32, USB hubs, network
 - Real-hardware target: a Lenovo ThinkPad T580, booting through the UEFI Boot Menu (F12) from a dedicated microSD card in a USB adapter, alongside an existing Windows 11 installation. A USB flash drive works the same way
 - Secure Boot must be turned off
 
-## Building
-
-Requirements: gcc, ld, objcopy, make, nasm, and gnu-efi (with its `crt0-efi-x86_64.o` and `elf_x86_64_efi.lds`).
+## Quick start
 
 ```
-cd bootloader && make    # produces main.efi
-cd ../kernel && make     # produces kernel.bin
+make              # builds everything and assembles flash/
+make run          # starts flash/ in QEMU (needs qemu and OVMF)
+make zip-flash    # bloom-flash.zip, the contents of flash/
 ```
 
-## Installing on a boot drive
+To boot real hardware, format a drive as FAT32, copy the contents of `flash/` to its root and boot from it. Details are in [Building and running](docs/02-building-and-running.md). Type `help` at the prompt for the commands, and `desktop` for the windowed interface.
 
-Format a drive as FAT32 and lay the files out like this:
+## Documentation
+
+Every part of the system has its own document in the [`docs/`](docs) folder.
+
+| # | Document | What it covers |
+|---|----------|----------------|
+| 1 | [Overview and architecture](docs/01-overview-and-architecture.md) | components, start-up order, source tree, design decisions, what is missing |
+| 2 | [Building and running](docs/02-building-and-running.md) | requirements, `make` targets, installing on a drive, QEMU, common problems |
+| 3 | [Boot process](docs/03-boot-process.md) | bootloader stages, `BOOT_INFO`, `MODULES.CFG`, module table, interrupts and timer |
+| 4 | [Memory management](docs/04-memory-management.md) | page allocator, kernel heap and its checks, framebuffer write combining |
+| 5 | [Multitasking](docs/05-multitasking.md) | tasks, scheduler, nice and real-time priorities, mutexes, killing tasks |
+| 6 | [Console and shell](docs/06-console-and-shell.md) | text console, line input, background jobs, every shell command, kernel log |
+| 7 | [Hardware drivers](docs/07-hardware-drivers.md) | PCI, keyboard, mouse, RTC, power, xHCI, USB storage, hot plug, block layer, AHCI, NVMe, HDA |
+| 8 | [Storage and file systems](docs/08-storage-and-file-systems.md) | partitions, volumes and paths, file system drivers, writing and protection, error messages |
+| 9 | [Modules and programs](docs/09-modules-and-programs.md) | BLM format, writing and loading drivers and programs, `KERNEL_API` versions, window API |
+| 10 | [Graphics and desktop](docs/10-graphics-and-desktop.md) | drawing, back buffer, surfaces, window manager, top bar, programs in windows |
+| 11 | [Applications](docs/11-applications.md) | explorer, viewer, editor, audio player, keys and error codes |
+| 12 | [Testing and tools](docs/12-testing-and-tools.md) | `mkblm.py`, `qemu_boot.py`, host tests, built-in diagnostics |
+
+`modules/README.md` is the short reference for module authors, and `modules/MODULES.CFG` is the boot module list.
+
+## Repository layout
 
 ```
-EFI/BOOT/BOOTX64.EFI     (bootloader/main.efi renamed)
-KERNEL.BIN               (kernel/kernel.bin renamed)
+bootloader/   UEFI bootloader (gnu-efi)
+kernel/       memory, heap, scheduler, interrupts, shell, module loader
+drivers/      drivers built into the kernel: xHCI, USB storage, hot plug, keyboard, mouse, PCI, RTC, power, block devices
+fs/           volume layer and partition scanner
+ui/           graphics, console, explorer, viewer, editor, player, window manager, programs in windows
+common/       headers shared by bootloader, kernel and modules
+modules/      loadable drivers and programs (sources), MODULES.CFG
+tools/        mkblm.py, qemu_boot.py
+tests/        host tests for the FAT32 and exFAT code and the graphics cursor code
+docs/         documentation
+assets/       logo and icons
+Makefile      builds everything and assembles flash/
 ```
-
-Boot the machine from that drive. The same layout works as the `esp` folder for QEMU:
-
-```
-qemu-system-x86_64 -machine q35 -m 512 \
-  -drive if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd \
-  -drive if=pflash,format=raw,file=OVMF_VARS.fd \
-  -drive format=raw,file=fat:rw:esp
-```
-
-To test USB storage in QEMU, add a virtual controller and a drive:
-
-```
-  -device qemu-xhci,id=xhci \
-  -drive if=none,id=u0,format=raw,file=disk.img \
-  -device usb-storage,bus=xhci.0,drive=u0
-```
-
-## Console
-
-Type `help` in the shell for the list of commands.
-
-| Command | What it does |
-|---------|--------------|
-| `help` | list commands |
-| `clear` | clear the screen |
-| `echo` | print arguments |
-| `mem` | show memory usage |
-| `lspci` | list PCI devices |
-| `disks` | list block devices |
-| `lsblk` | list disks and partitions with file system and mount state |
-| `usb` | scan USB ports, register new flash drives and mount their volumes |
-| `usb list` | show USB devices: port, speed, vendor and product ID, disk names |
-| `ls`, `cd`, `pwd` | browse folders, paths look like `usb0p1:/folder` |
-| `cat` | print a text file |
-| `hexdump` | hex view of a file: `hexdump file [offset] [length]` |
-| `play` | play a WAV file |
-| `explorer` | full-screen file explorer |
-| `hda` | show the audio controller state |
-| `beep` | play a test tone |
-| `dmesg` | show the boot log, optionally filtered by prefix |
-| `reboot`, `shutdown` | restart or power off |
-
-## USB storage
-
-The `usb` command brings up the xHCI controller, finds devices on the root ports, and registers each flash drive as a block device (`usb0`, `usb1`, ...). Card readers with several slots show up as several devices. Run `usb` again after plugging a drive in or out. Volumes are mounted automatically and appear in `lsblk` and in the explorer.
-
-Current limits: read-only, no USB hubs (plug drives directly into a port), at most 64 block devices per session. `dmesg XHCI` and `dmesg USB` show what the driver did step by step.
-
-## Explorer
-
-The `explorer` shell command opens a full-screen graphical file explorer with a volume sidebar, folder navigation, a text and hex viewer, and keyboard and mouse control.
-
-Keys: arrows, PgUp, PgDn, Home and End select; Enter opens a folder, plays a WAV file or opens any other file in the viewer; Backspace goes up; Tab switches volume; Space stops playback; any letter or digit jumps to the next entry starting with it; Esc leaves the explorer. Ctrl+S cycles sorting (name, size, type), Ctrl+A shows or hides hidden files, Ctrl+R refreshes, Ctrl+D shows file details, Ctrl+P toggles autoplay of the next WAV in the folder. With the mouse, click selects and double-click opens or plays.
-
-Viewer keys: arrows, PgUp, PgDn, Home, End scroll; `/` searches, N finds the next match; H switches between text and hex view; Esc or Backspace goes back. Files larger than 256 KB show their first 256 KB. Binary files open in hex view. Text is ASCII only, other characters are shown as `?`.
-
-Playback continues while you browse and view files, and stops when you leave the explorer.
-
-### Error codes
-
-Errors and warnings are shown in the bottom line (red for errors, yellow for warnings) and are written to the kernel log, so `dmesg explorer` and `dmesg viewer` show what went wrong.
-
-| Code | Meaning |
-|------|---------|
-| E100 | no readable volumes found |
-| E102 | cannot read folder |
-| E103 | folder is large, first 1024 entries shown (warning) |
-| E104 | name is too long to open |
-| E105 | path is too long |
-| E110 | cannot open file |
-| E111 | read error while loading file |
-| E112 | file is large, only the first 256 KB shown (warning) |
-| E113 | binary file, opened in hex view (warning) |
-| E114 | file is empty (warning) |
-| E115 | too many lines, view truncated (warning) |
-| E116 | internal viewer range error |
-| E120 | sample rate not supported by the HDA driver |
-| E121 | unsupported WAV format |
-| E122 | HDA audio stream not available |
-| E123 | not enough low memory for audio buffers |
-| E124 | read error during playback |
-| E125 | not a RIFF/WAVE file |
-| E130 | internal selection error, auto-corrected |
-| E131 | screen is too small, at least 800x480 needed |
-| E140 | text not found (warning) |
-| E141 | cannot read file details |
-
-## Audio
-
-Playback goes through the Intel HD Audio driver. The `play` shell command streams WAV files straight from disk: PCM 8, 16, 24 and 32-bit, 1 to 8 channels (extra channels are dropped, mono is duplicated), sample rates from 8 kHz to 192 kHz. Any key stops playback.
-
-Known limitation: only WAV is supported. MP3 and other compressed formats are not decoded, so convert tracks to WAV first.
 
 ## Known limitations
 
-- File systems are read-only, and only FAT32 can be mounted. FAT12/16, NTFS and ext partitions are recognized and listed by `lsblk` but not opened
+- Only FAT32 and exFAT on USB drives can be written; NTFS and internal SATA and NVMe disks are read-only. FAT12/16 and ext partitions are recognised and listed by `lsblk` but not opened
+- NTFS: compressed and encrypted (EFS) files cannot be read, and a heavily fragmented `$MFT` is not supported
+- Files larger than 4 GB are readable only up to the first 4 GB
 - USB hubs are not supported
+- CPU exceptions have no handler: a fault in kernel code or a module resets the machine
 - Paths are limited to 512 characters
 - Text is ASCII only
 
